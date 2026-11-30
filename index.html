@@ -6,58 +6,237 @@
   <title>WordPress API Fetcher</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+<body class="min-h-dvh bg-neutral-50 text-neutral-900 antialiased">
 
-  <div class="bg-white p-6 rounded-2xl shadow-lg w-full max-w-lg">
-    <h1 class="text-2xl font-bold mb-4 text-center text-blue-600">WordPress API Fetcher</h1>
+  <main class="mx-auto w-full max-w-xl px-4 py-8 sm:px-6 sm:py-12">
 
-    <!-- Formulario -->
-    <div class="mb-4">
-      <label class="block text-gray-700 mb-2" for="siteUrl">URL del Dominio de WordPress</label>
-      <input
-        id="siteUrl"
-        type="text"
-        placeholder="https://tusitio.com"
-        class="w-full p-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-400"
-      />
+    <div class="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-8">
+
+      <!-- Cabecera -->
+      <header class="border-b border-neutral-100 pb-5">
+        <h1 class="text-xl font-semibold tracking-tight text-neutral-900 sm:text-2xl">
+          WordPress API Fetcher
+        </h1>
+        <p class="mt-1 text-sm text-neutral-500">
+          Obtiene los enlaces de un sitio WordPress desde su API REST.
+        </p>
+      </header>
+
+      <!-- Formulario -->
+      <form id="fetchForm" class="mt-5 space-y-4 sm:mt-6 sm:space-y-5">
+        <div>
+          <label class="block text-xs font-medium uppercase tracking-wide text-neutral-500" for="siteUrl">
+            URL del dominio de WordPress
+          </label>
+          <input
+            id="siteUrl"
+            type="text"
+            placeholder="https://tusitio.com"
+            autocomplete="url"
+            class="mt-1.5 h-11 w-full rounded-md border border-neutral-300 bg-white px-3 text-base text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/10 sm:h-10"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium uppercase tracking-wide text-neutral-500" for="endpoint">
+            Tipo de datos a obtener
+          </label>
+          <select
+            id="endpoint"
+            class="mt-1.5 h-11 w-full rounded-md border border-neutral-300 bg-white px-3 text-base text-neutral-900 focus:border-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/10 sm:h-10"
+          >
+            <option value="posts">Posts</option>
+            <option value="pages">Pages</option>
+            <option value="categories">Categories</option>
+            <option value="tags">Tags</option>
+            <option value="users">Users</option>
+            <option value="media">Media</option>
+            <option value="comments">Comments</option>
+          </select>
+        </div>
+
+        <button
+          id="getDataBtn"
+          type="button"
+          class="h-11 w-full rounded-md bg-neutral-900 px-4 text-sm font-medium text-white transition-colors hover:bg-neutral-800 active:bg-neutral-950 disabled:cursor-not-allowed disabled:bg-neutral-400 disabled:hover:bg-neutral-400 sm:h-10"
+        >
+          Get URLs
+        </button>
+      </form>
+
+      <!-- Resultado -->
+      <section id="results" class="mt-6 border-t border-neutral-100 pt-5 empty:border-0 empty:pt-0" aria-live="polite">
+        <!-- URLs se cargan aquí -->
+      </section>
+
     </div>
 
-    <div class="mb-4">
-      <label class="block text-gray-700 mb-2" for="endpoint">Tipo de Datos a Obtener</label>
-      <select
-        id="endpoint"
-        class="w-full p-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-400"
-      >
-        <option value="posts">Posts</option>
-        <option value="pages">Pages</option>
-        <option value="categories">Categories</option>
-        <option value="tags">Tags</option>
-        <option value="users">Users</option>
-        <option value="media">Media</option>
-        <option value="comments">Comments</option>
-      </select>
-    </div>
-
-    <button
-      id="getDataBtn"
-      class="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition"
-    >
-      Get URLs
-    </button>
-
-    <!-- Resultado -->
-    <div id="results" class="mt-6">
-      <!-- URLs se cargan aquí -->
-    </div>
-  </div>
+  </main>
 
   <script>
+    const form = document.getElementById('fetchForm');
     const getDataBtn = document.getElementById('getDataBtn');
     const siteUrlInput = document.getElementById('siteUrl');
     const endpointSelect = document.getElementById('endpoint');
     const resultsDiv = document.getElementById('results');
 
-    getDataBtn.addEventListener('click', () => {
+    const API_TIMEOUT = 15000;
+    const BUTTON_LABEL = 'Get URLs';
+
+    function setLoading(loading) {
+      getDataBtn.disabled = loading;
+      getDataBtn.textContent = loading ? 'Consultando…' : BUTTON_LABEL;
+      getDataBtn.setAttribute('aria-busy', String(loading));
+    }
+
+    function showMessage(text, variant = 'error') {
+      resultsDiv.replaceChildren();
+
+      const p = document.createElement('p');
+      p.className = variant === 'error'
+        ? 'rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700'
+        : 'text-sm text-neutral-500';
+      p.textContent = text;
+
+      resultsDiv.appendChild(p);
+    }
+
+    function showLoading(endpoint, baseUrl) {
+      resultsDiv.replaceChildren();
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex items-center gap-2.5 text-sm text-neutral-500';
+
+      const spinner = document.createElement('span');
+      spinner.className = 'inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-neutral-200 border-t-neutral-900';
+      spinner.setAttribute('aria-hidden', 'true');
+
+      const text = document.createElement('span');
+      text.append('Consultando ');
+
+      const endpointLabel = document.createElement('span');
+      endpointLabel.className = 'font-medium text-neutral-900';
+      endpointLabel.textContent = endpoint;
+      text.appendChild(endpointLabel);
+
+      text.append(' desde ');
+
+      const siteLabel = document.createElement('span');
+      siteLabel.className = 'break-all font-medium text-neutral-900';
+      siteLabel.textContent = baseUrl;
+      text.appendChild(siteLabel);
+
+      text.append('…');
+
+      wrapper.append(spinner, text);
+      resultsDiv.appendChild(wrapper);
+    }
+
+    function safeHref(url) {
+      try {
+        const parsed = new URL(url, document.baseURI);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          return parsed.href;
+        }
+      } catch (error) {
+        // URL inválida: se mostrará como texto sin enlace
+      }
+      return null;
+    }
+
+    function renderResults(data, baseUrl, endpoint) {
+      resultsDiv.replaceChildren();
+
+      if (!data.length) {
+        showMessage('No se encontraron resultados.', 'empty');
+        return;
+      }
+
+      const count = document.createElement('p');
+      count.className = 'text-xs font-medium uppercase tracking-wide text-neutral-500';
+      count.textContent = `${data.length} ${data.length === 1 ? 'elemento' : 'elementos'}`;
+
+      const list = document.createElement('ul');
+      list.className = 'mt-2 list-none p-0';
+
+      const fragment = document.createDocumentFragment();
+
+      data.forEach(item => {
+        const displayLink = item.link || `${baseUrl}/${endpoint}/${item.slug || item.id}`;
+        const href = safeHref(displayLink);
+
+        const li = document.createElement('li');
+        li.className = 'border-b border-neutral-100 last:border-b-0';
+
+        const node = document.createElement(href ? 'a' : 'span');
+        node.className = href
+          ? 'block py-2.5 text-sm break-all text-blue-600 hover:text-blue-700 hover:underline'
+          : 'block py-2.5 text-sm break-all text-neutral-600';
+        node.textContent = displayLink;
+
+        if (href) {
+          node.href = href;
+          node.target = '_blank';
+          node.rel = 'noopener noreferrer';
+        }
+
+        li.appendChild(node);
+        fragment.appendChild(li);
+      });
+
+      list.appendChild(fragment);
+      resultsDiv.append(count, list);
+    }
+
+    function errorMessage(error) {
+      if (error && error.name === 'AbortError') {
+        return 'El sitio no respondió a tiempo. Inténtalo de nuevo.';
+      }
+
+      if (error && error.status) {
+        if (error.status === 401 || error.status === 403) {
+          return `El sitio no permite acceso público a este endpoint (${error.status}).`;
+        }
+        if (error.status === 404) {
+          return 'La API REST no está disponible en ese dominio (404).';
+        }
+        if (error.status === 400) {
+          return 'El sitio rechazó la petición (400). Puede que limite el número de resultados.';
+        }
+        return `Error ${error.status}: ${error.statusText || 'la petición falló'}.`;
+      }
+
+      return 'No se pudo conectar. Revisa el dominio o si el sitio bloquea peticiones por CORS.';
+    }
+
+    async function fetchData(url) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), API_TIMEOUT);
+
+      try {
+        let response = await fetch(url, { signal: controller.signal });
+
+        // Algunos hosts limitan per_page y responden 400: reintento con 10.
+        if (response.status === 400 && url.includes('per_page=100')) {
+          response = await fetch(url.replace('per_page=100', 'per_page=10'), {
+            signal: controller.signal
+          });
+        }
+
+        if (!response.ok) {
+          const error = new Error(`Error ${response.status}`);
+          error.status = response.status;
+          error.statusText = response.statusText;
+          throw error;
+        }
+
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function loadData() {
       const baseUrl = siteUrlInput.value.trim();
       const endpoint = endpointSelect.value;
 
@@ -68,47 +247,32 @@
 
       const apiUrl = `${baseUrl.replace(/\/$/, '')}/wp-json/wp/v2/${endpoint}?per_page=100`;
 
-      // Limpiar resultados anteriores
-      resultsDiv.innerHTML = `
-        <div class="text-gray-600 mb-2">Consultando <span class="font-bold">${endpoint}</span> desde <span class="text-blue-500">${baseUrl}</span>...</div>
-      `;
+      setLoading(true);
+      showLoading(endpoint, baseUrl);
 
-      fetch(apiUrl)
-        .then(response => {
-          if (!response.ok) {
-            throw new Error(`Error ${response.status}: ${response.statusText}`);
-          }
-          return response.json();
-        })
-        .then(data => {
-          if (!data.length) {
-            resultsDiv.innerHTML += `<p class="text-red-500 mt-4">No se encontraron resultados.</p>`;
-            return;
-          }
+      try {
+        const data = await fetchData(apiUrl);
 
-          const list = document.createElement('ul');
-          list.classList.add('mt-4', 'space-y-2');
+        if (!Array.isArray(data)) {
+          showMessage('La respuesta del sitio no tiene el formato esperado.');
+          return;
+        }
 
-          data.forEach(item => {
-            const link = item.link || item.slug || item.name || 'Sin enlace';
-            const displayLink = item.link || `${baseUrl}/${endpoint}/${item.slug || item.id}`;
+        renderResults(data, baseUrl, endpoint);
+      } catch (error) {
+        console.error('Error:', error);
+        showMessage(errorMessage(error));
+      } finally {
+        setLoading(false);
+      }
+    }
 
-            const li = document.createElement('li');
-            li.innerHTML = `
-              <a href="${displayLink}" target="_blank" class="text-blue-600 hover:underline break-words">
-                ${displayLink}
-              </a>
-            `;
-            list.appendChild(li);
-          });
-
-          resultsDiv.appendChild(list);
-        })
-        .catch(error => {
-          console.error('Error:', error);
-          resultsDiv.innerHTML += `<p class="text-red-500 mt-4">Error al obtener datos: ${error.message}</p>`;
-        });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      getDataBtn.click();
     });
+
+    getDataBtn.addEventListener('click', loadData);
   </script>
 
 </body>
